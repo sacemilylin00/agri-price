@@ -32,6 +32,12 @@
   .chartwrap{position:relative;width:100%;height:260px;margin-top:12px}
   .hint{font-size:13px;color:#666;margin-top:8px;line-height:1.7}
   .scroll{max-height:360px;overflow:auto;-webkit-overflow-scrolling:touch}
+  .markets{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}
+  .market{border:1px solid #cfe0cf;border-radius:8px;padding:12px 14px;background:#fbfdfb}
+  .market h3{margin:0 0 8px;font-size:17px;color:#2e7d32}
+  .market table{min-width:0}
+  .market th,.market td{white-space:normal}
+  .market .none{color:#888;font-size:14px}
   .scroll table{min-width:420px}
   /* 手機版 */
   @media (max-width:640px){
@@ -44,6 +50,7 @@
     select,input{padding:12px}
     th,td{padding:6px;font-size:14px}
     .chartwrap{height:220px}
+    .markets{grid-template-columns:1fr}
     .scroll{max-height:300px}
   }
 </style>
@@ -94,7 +101,7 @@
   </div>
   <div class="msg" id="msgDay"></div>
   <div id="boardDay"></div>
-  <p class="hint">只查這一天：各批發市場的上價／中價／下價／平均價與交易量。
+  <p class="hint">只查這一天：預設只顯示台北一、台北二兩個市場，分成兩個區塊，各自列出上價／中價／下價／平均價與交易量。
     官方備援：<a id="fallbackDay" href="#" target="_blank" rel="noopener">開啟此單日查詢</a></p>
 </section>
 
@@ -111,6 +118,14 @@
       <input type="date" id="end">
     </div>
     <div>
+      <label for="histMarket">市場</label>
+      <select id="histMarket">
+        <option value="" selected>全國平均</option>
+        <option value="台北一">台北一</option>
+        <option value="台北二">台北二</option>
+      </select>
+    </div>
+    <div>
       <label for="days">快速區間</label>
       <select id="days">
         <option value="">自訂</option>
@@ -124,7 +139,7 @@
   <div class="msg" id="msgHist"></div>
   <div class="chartwrap"><canvas id="chart"></canvas></div>
   <div class="scroll" id="boardHist"></div>
-  <p class="hint">走勢圖與下方表格都是每日全國加權平均價（依交易量加權），和單日行情分開查詢、分開顯示。
+  <p class="hint">市場可選全國平均（每日依交易量加權）或單一市場（台北一／台北二，該市場當日平均價）；走勢圖與下方表格依所選市場顯示，和單日行情分開查詢、分開顯示。
     官方備援：<a id="fallbackHist" href="#" target="_blank" rel="noopener">開啟此歷史區間查詢</a></p>
 </section>
 
@@ -154,18 +169,23 @@ async function fetchRange(crop, startIso, endIso){
   return json.Data || json.data || json || [];
 }
 
-/* ---------- 單日交易行情：Start_time = End_time = 所選日 ---------- */
+/* ---------- 單日交易行情：Start_time = End_time = 所選日，只顯示台北一/台北二兩區塊 ---------- */
 $('date').value = today; $('date').max = today;
+const MARKETS = ['台北一','台北二'];
+function marketBlock(name, rows){
+  if(!rows.length) return `<div class="market"><h3>${name}</h3><p class="none">這一天沒有交易資料</p></div>`;
+  const trs = rows.map(r=>`<tr><td>上價</td><td>${r.Upper_Price}</td></tr><tr><td>中價</td><td>${r.Middle_Price}</td></tr><tr><td>下價</td><td>${r.Lower_Price}</td></tr><tr><td>平均價</td><td><b>${r.Avg_Price}</b></td></tr><tr><td>交易量</td><td>${r.Trans_Quantity}</td></tr>`).join('');
+  return `<div class="market"><h3>${name}</h3><table>${trs}</table></div>`;
+}
 async function queryDay(){
   const crop = $('crop').value, day = $('date').value;
   $('fallbackDay').href = apiUrl(crop, day, day);
   const msg = $('msgDay'); msg.className='msg'; msg.textContent='查詢中…'; $('boardDay').innerHTML='';
   try{
     const rows = await fetchRange(crop, day, day);
-    if(!rows.length){ msg.className='msg err'; msg.textContent=`${crop} 在 ${toRoc(day)} 沒有交易資料，可能為休市日。`; return; }
-    msg.textContent = `${crop}｜交易日 ${rows[0].TransDate}（民國年）｜共 ${rows.length} 個市場`;
-    $('boardDay').innerHTML = '<div class="tablewrap"><table><tr><th>市場</th><th>上價</th><th>中價</th><th>下價</th><th>平均價</th><th>交易量</th></tr>'+
-      rows.map(r=>`<tr><td>${r.MarketName}</td><td>${r.Upper_Price}</td><td>${r.Middle_Price}</td><td>${r.Lower_Price}</td><td>${r.Avg_Price}</td><td>${r.Trans_Quantity}</td></tr>`).join('')+'</table></div>';
+    if(!rows.length){ msg.className='msg err'; msg.textContent=`${crop} 在 ${toRoc(day)} 沒有交易資料，可能為休市日。`; $('boardDay').innerHTML='<div class="markets">'+MARKETS.map(m=>marketBlock(m,[])).join('')+'</div>'; return; }
+    msg.textContent = `${crop}｜交易日 ${rows[0].TransDate}（民國年）`;
+    $('boardDay').innerHTML = '<div class="markets">'+MARKETS.map(m=>marketBlock(m, rows.filter(r=>r.MarketName===m))).join('')+'</div>';
   }catch(e){
     msg.className='msg err';
     msg.textContent='單日查詢失敗：'+e.message+'。請改用下方官方備援連結開啟同一筆查詢。';
@@ -183,12 +203,14 @@ $('days').onchange = () => {
 let chart;
 async function queryHist(){
   const crop = $('crop').value, start = $('start').value, end = $('end').value;
+  const market = $('histMarket').value; // '' = 全國平均
   $('fallbackHist').href = apiUrl(crop, start, end);
   const msg = $('msgHist'); msg.className='msg'; msg.textContent='查詢中…'; $('boardHist').innerHTML='';
   if(start > end){ msg.className='msg err'; msg.textContent='開始日期不能晚於結束日期。'; return; }
   try{
-    const rows = await fetchRange(crop, start, end);
-    if(!rows.length){ msg.className='msg err'; msg.textContent='此區間沒有交易資料。'; if(chart)chart.destroy(); return; }
+    let rows = await fetchRange(crop, start, end);
+    if(market) rows = rows.filter(r=>r.MarketName===market);
+    if(!rows.length){ msg.className='msg err'; msg.textContent= market? `${market} 在此區間沒有交易資料。` : '此區間沒有交易資料。'; if(chart)chart.destroy(); $('boardHist').innerHTML=''; return; }
     const byDate = {};
     rows.forEach(r=>{ (byDate[r.TransDate] ||= []).push(r); });
     const labels = Object.keys(byDate).sort();
@@ -197,11 +219,12 @@ async function queryHist(){
       rs.forEach(r=>{ const v=Number(r.Avg_Price), w=Number(r.Trans_Quantity)||0; s+=v*w; q+=w; });
       return {date:d, avg:q? +(s/q).toFixed(2):null, qty:q, markets:rs.length};
     });
-    msg.textContent = `${crop}｜${toRoc(start)} ～ ${toRoc(end)}｜共 ${labels.length} 個交易日`;
+    const scope = market || '全國平均';
+    msg.textContent = `${crop}｜${scope}｜${toRoc(start)} ～ ${toRoc(end)}｜共 ${labels.length} 個交易日`;
     if(chart) chart.destroy();
     chart = new Chart($('chart'), {type:'line', options:{responsive:true, maintainAspectRatio:false, interaction:{mode:'index', intersect:false}, scales:{x:{ticks:{maxTicksLimit:6}}}},
-      data:{labels, datasets:[{label:crop+' 每日全國加權平均價（元/公斤）', data:daily.map(x=>x.avg), borderColor:'#1565c0', tension:.2, spanGaps:true}]}});
-    $('boardHist').innerHTML = '<table><tr><th>交易日期</th><th>加權平均價</th><th>總交易量</th><th>市場數</th></tr>'+
+      data:{labels, datasets:[{label:`${crop} ${scope} 每日平均價（元/公斤）`, data:daily.map(x=>x.avg), borderColor:'#1565c0', tension:.2, spanGaps:true}]}});
+    $('boardHist').innerHTML = '<table><tr><th>交易日期</th><th>'+(market?'平均價':'加權平均價')+'</th><th>總交易量</th><th>市場數</th></tr>'+
       daily.slice().reverse().map(x=>`<tr><td>${x.date}</td><td>${x.avg ?? '-'}</td><td>${x.qty}</td><td>${x.markets}</td></tr>`).join('')+'</table>';
   }catch(e){
     msg.className='msg err';
