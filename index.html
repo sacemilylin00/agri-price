@@ -107,7 +107,7 @@
     </div>
     <button id="goDay">查詢單日行情</button>
   </div>
-  <div class="msg" id="msgDay"></div>
+  <div class="msg" id="msgDay">請先選好蔬果與交易日期，再按「查詢單日行情」。</div>
   <div id="boardDay"></div>
   <p class="hint">只查這一天：像儀表板一樣，一個種類一張卡片，卡片裡分台北一、台北二，上價／中價／下價用大字顯示（不顯示平均價）。種類依交易量由大到小排。
     官方備援：<a id="fallbackDay" href="#" target="_blank" rel="noopener">開啟此單日查詢</a></p>
@@ -144,10 +144,10 @@
     </div>
     <button id="goHist" class="blue">查詢歷史資料</button>
   </div>
-  <div class="msg" id="msgHist"></div>
-  <div class="chartwrap"><canvas id="chart"></canvas></div>
+  <div class="msg" id="msgHist">請先選好日期區間與市場，再按「查詢歷史資料」，走勢圖才會畫出來。</div>
+  <div class="chartwrap" id="chartwrap" style="display:none"><canvas id="chart"></canvas></div>
   <div class="scroll" id="boardHist"></div>
-  <p class="hint">市場可選全國平均（每日依交易量加權）或單一市場（台北一／台北二，該市場當日平均價）；走勢圖與下方表格依所選市場顯示，和單日行情分開查詢、分開顯示。
+  <p class="hint">市場可選全國平均（每日依交易量加權）或單一市場（台北一／台北二）；走勢圖有上價、中價、下價三條線，下方表格也是這三個價格。按「查詢歷史資料」後才會查詢與畫圖，和單日行情分開。
     官方備援：<a id="fallbackHist" href="#" target="_blank" rel="noopener">開啟此歷史區間查詢</a></p>
 </section>
 
@@ -236,22 +236,28 @@ async function queryHist(){
   try{
     let rows = await fetchRange(crop, start, end);
     if(market) rows = rows.filter(r=>r.MarketName===market);
-    if(!rows.length){ msg.className='msg err'; msg.textContent= market? `${market} 在此區間沒有交易資料。` : '此區間沒有交易資料。'; if(chart)chart.destroy(); $('boardHist').innerHTML=''; return; }
+    if(!rows.length){ msg.className='msg err'; msg.textContent= market? `${market} 在此區間沒有交易資料。` : '此區間沒有交易資料。'; if(chart)chart.destroy(); $('chartwrap').style.display='none'; $('boardHist').innerHTML=''; return; }
     const byDate = {};
     rows.forEach(r=>{ (byDate[r.TransDate] ||= []).push(r); });
     const labels = Object.keys(byDate).sort();
+    const wavg = (rs, field) => { let sm=0,q=0; rs.forEach(r=>{ const v=Number(r[field]), w=Number(r.Trans_Quantity)||0; if(!isNaN(v)){ sm+=v*w; q+=w; } }); return q? +(sm/q).toFixed(2):null; };
     const daily = labels.map(d=>{
-      const rs = byDate[d]; let s=0,q=0;
-      rs.forEach(r=>{ const v=Number(r.Avg_Price), w=Number(r.Trans_Quantity)||0; s+=v*w; q+=w; });
-      return {date:d, avg:q? +(s/q).toFixed(2):null, qty:q, markets:rs.length};
+      const rs = byDate[d];
+      return {date:d, up:wavg(rs,'Upper_Price'), mid:wavg(rs,'Middle_Price'), low:wavg(rs,'Lower_Price'),
+              qty:rs.reduce((t,r)=>t+(Number(r.Trans_Quantity)||0),0), markets:new Set(rs.map(r=>r.MarketName)).size};
     });
     const scope = market || '全國平均';
     msg.textContent = `${crop}｜${scope}｜${toRoc(start)} ～ ${toRoc(end)}｜共 ${labels.length} 個交易日`;
     if(chart) chart.destroy();
+    $('chartwrap').style.display='block';
     chart = new Chart($('chart'), {type:'line', options:{responsive:true, maintainAspectRatio:false, interaction:{mode:'index', intersect:false}, scales:{x:{ticks:{maxTicksLimit:6}}}},
-      data:{labels, datasets:[{label:`${crop} ${scope} 每日平均價（元/公斤）`, data:daily.map(x=>x.avg), borderColor:'#1565c0', tension:.2, spanGaps:true}]}});
-    $('boardHist').innerHTML = '<table><tr><th>交易日期</th><th>'+(market?'平均價':'加權平均價')+'</th><th>總交易量</th><th>市場數</th></tr>'+
-      daily.slice().reverse().map(x=>`<tr><td>${x.date}</td><td>${x.avg ?? '-'}</td><td>${x.qty}</td><td>${x.markets}</td></tr>`).join('')+'</table>';
+      data:{labels, datasets:[
+        {label:'上價', data:daily.map(x=>x.up), borderColor:'#c62828', backgroundColor:'#c62828', tension:.2, spanGaps:true, pointRadius:2},
+        {label:'中價', data:daily.map(x=>x.mid), borderColor:'#1565c0', backgroundColor:'#1565c0', tension:.2, spanGaps:true, pointRadius:2},
+        {label:'下價', data:daily.map(x=>x.low), borderColor:'#2e7d32', backgroundColor:'#2e7d32', tension:.2, spanGaps:true, pointRadius:2}
+      ]}});
+    $('boardHist').innerHTML = '<table><tr><th>交易日期</th><th>上價</th><th>中價</th><th>下價</th><th>總交易量</th><th>市場數</th></tr>'+
+      daily.slice().reverse().map(x=>`<tr><td>${x.date}</td><td>${x.up ?? '-'}</td><td>${x.mid ?? '-'}</td><td>${x.low ?? '-'}</td><td>${x.qty}</td><td>${x.markets}</td></tr>`).join('')+'</table>';
   }catch(e){
     msg.className='msg err';
     msg.textContent='歷史查詢失敗：'+e.message+'。請改用下方官方備援連結開啟同一筆查詢。';
@@ -259,9 +265,7 @@ async function queryHist(){
 }
 $('goHist').onclick = queryHist;
 
-// 進頁面先各查一次
-queryDay();
-queryHist();
+// 進頁面不自動查詢：單日與歷史都等使用者點按各自的查詢按鈕後才查
 </script>
 </body>
 </html>
