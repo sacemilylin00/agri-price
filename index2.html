@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>蔬果交易行情</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  *{box-sizing:border-box}
+  body{font-family:"Microsoft JhengHei",system-ui,-apple-system,sans-serif;margin:0;padding:20px;max-width:1024px;margin-inline:auto;color:#111;background:#f4f6f4;font-size:19px;line-height:1.6}
+  h1{font-size:30px;margin:8px 0}
+  h2{font-size:24px;margin:0 0 10px}
+  section{background:#fff;border:2px solid #c9d6c9;border-radius:14px;padding:20px;margin:20px 0}
+  section.day{border-top:6px solid #2e7d32}
+  section.hist{border-top:6px solid #1565c0}
+  .row{display:flex;gap:14px;flex-wrap:wrap;align-items:end;margin:14px 0}
+  .row>div{flex:1 1 200px}
+  label{font-size:18px;font-weight:600;display:block;margin-bottom:6px}
+  select,input,button{font-size:20px;padding:14px;width:100%;border-radius:10px;border:2px solid #888;background:#fff;color:#111}
+  button{background:#2e7d32;color:#fff;border:0;cursor:pointer;width:auto;min-height:60px;padding:14px 28px;font-weight:700}
+  button.blue{background:#1565c0}
+  button:active,select:focus,input:focus,button:focus{outline:4px solid #ffb300;outline-offset:2px}
+  .msg{margin:12px 0;color:#333;min-height:1.4em;font-size:19px;font-weight:600}
+  .msg.err{color:#b71c1c}
+  .hint{font-size:16px;color:#444;margin-top:10px;line-height:1.7}
+  /* Dashboard 卡片：一個種類一張卡 */
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-top:14px}
+  .card{border:2px solid #b9d2b9;border-radius:14px;padding:16px 18px;background:#fbfdfb;box-shadow:0 2px 6px rgba(0,0,0,.08)}
+  .card h3{margin:0 0 10px;font-size:24px;color:#1b5e20;border-bottom:3px solid #c8e6c9;padding-bottom:8px}
+  .mrow{padding:10px 0;border-bottom:1px dashed #bbb}
+  .mrow:last-child{border-bottom:0}
+  .mname{font-size:20px;font-weight:700}
+  .prices{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:8px 0}
+  .price{text-align:center;background:#eef5ee;border-radius:10px;padding:8px 4px}
+  .price .plabel{font-size:18px;font-weight:700;color:#1b5e20}
+  .price .pnum{font-size:34px;font-weight:800;color:#111;line-height:1.25}
+  .price .punit{font-size:15px;color:#444}
+  .detail{font-size:18px;color:#222}
+  .none{color:#666;font-size:18px}
+  /* 歷史表格 */
+  .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:12px}
+  table{border-collapse:collapse;width:100%;min-width:480px}
+  th,td{border:1px solid #aaa;padding:10px;text-align:right;white-space:nowrap;font-size:18px}
+  th{background:#e8f0fe;text-align:center}
+  td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:#fff}
+  th:first-child{background:#e8f0fe}
+  .chartwrap{position:relative;width:100%;height:300px;margin-top:12px}
+  .scroll{max-height:380px;overflow:auto;-webkit-overflow-scrolling:touch}
+  .scroll table{min-width:420px}
+  @media (max-width:640px){
+    body{padding:12px;font-size:18px}
+    h1{font-size:26px}
+    h2{font-size:22px}
+    section{padding:14px;margin:14px 0}
+    .row{flex-direction:column;align-items:stretch;gap:12px}
+    .row>div{flex:none;width:100%}
+    button{width:100%;padding:16px;font-size:21px}
+    select,input{padding:14px}
+    .cards{grid-template-columns:1fr}
+    .price .pnum{font-size:36px}
+    .chartwrap{height:240px}
+    .scroll{max-height:320px}
+  }
+</style>
+</head>
+<body>
+<h1>蔬果交易行情</h1>
+<p>資料來源：農業部農業資料開放平臺 AgriProductsTransType API（瀏覽器直接查詢）</p>
+
+<div class="row">
+  <div>
+    <label for="crop">查詢蔬果（單日與歷史共用）</label>
+    <select id="crop">
+      <optgroup label="蔬菜類">
+        <option>甘藍</option><option>包心白菜</option><option>花椰菜</option><option>青花菜</option>
+        <option>結球萵苣</option><option>菠菜</option><option>空心菜</option><option>小白菜</option>
+        <option>青江菜</option><option>芥菜</option><option>芹菜</option><option>韭菜</option>
+        <option>番茄</option><option>茄子</option><option>胡瓜</option><option>大胡瓜</option>
+        <option>苦瓜</option><option>絲瓜</option><option>南瓜</option><option>冬瓜</option>
+        <option>甜椒</option><option>辣椒</option><option>玉米</option><option>蘿蔔</option>
+        <option>胡蘿蔔</option><option>馬鈴薯</option><option>洋蔥</option><option>青蔥</option>
+        <option>大蒜</option><option>薑</option><option>芋頭</option><option>地瓜</option>
+        <option>竹筍</option><option>蘆筍</option><option>四季豆</option><option>豌豆</option>
+        <option>香菇</option><option>杏鮑菇</option><option>金針菇</option><option>木耳</option>
+      </optgroup>
+      <optgroup label="水果類">
+        <option>鳳梨</option><option>香蕉</option><option>芒果</option><option>西瓜</option>
+        <option>木瓜</option><option>芭樂</option><option>番石榴</option><option>柳丁</option>
+        <option>椪柑</option><option>茂谷柑</option><option>檸檬</option><option>柚子</option>
+        <option>文旦</option><option>葡萄</option><option>荔枝</option><option>龍眼</option>
+        <option>釋迦</option><option>蓮霧</option><option>棗子</option><option>柿子</option>
+        <option>梨子</option><option>水蜜桃</option><option>李子</option><option>梅子</option>
+        <option>蘋果</option><option>奇異果</option><option>火龍果</option><option>百香果</option>
+        <option>草莓</option><option>哈密瓜</option><option>香瓜</option><option>酪梨</option>
+      </optgroup>
+    </select>
+  </div>
+</div>
+
+<!-- ===== 區塊 1：單日交易行情 ===== -->
+<section class="day">
+  <h2>單日交易行情</h2>
+  <div class="row">
+    <div>
+      <label for="date">交易日期（預設今天）</label>
+      <input type="date" id="date">
+    </div>
+    <button id="goDay">查詢單日行情</button>
+  </div>
+  <div class="msg" id="msgDay">請先選好蔬果與交易日期，再按「查詢單日行情」。</div>
+  <div id="boardDay"></div>
+  <p class="hint">只查這一天：像儀表板一樣，一個種類一張卡片，卡片裡分台北一、台北二，上價／中價／下價用大字顯示（不顯示平均價）。種類依交易量由大到小排。
+    官方備援：<a id="fallbackDay" href="#" target="_blank" rel="noopener">開啟此單日查詢</a></p>
+</section>
+
+<!-- ===== 區塊 2：歷史資料 ===== -->
+<section class="hist">
+  <h2>歷史資料</h2>
+  <div class="row">
+    <div>
+      <label for="start">開始日期</label>
+      <input type="date" id="start">
+    </div>
+    <div>
+      <label for="end">結束日期（預設今天）</label>
+      <input type="date" id="end">
+    </div>
+    <div>
+      <label for="histMarket">市場</label>
+      <select id="histMarket">
+        <option value="" selected>全國平均</option>
+        <option value="台北一">台北一</option>
+        <option value="台北二">台北二</option>
+      </select>
+    </div>
+    <div>
+      <label for="days">快速區間</label>
+      <select id="days">
+        <option value="">自訂</option>
+        <option value="30">近 30 天</option>
+        <option value="90" selected>近 90 天</option>
+        <option value="180">近 180 天</option>
+      </select>
+    </div>
+    <button id="goHist" class="blue">查詢歷史資料</button>
+  </div>
+  <div class="msg" id="msgHist">請先選好日期區間與市場，再按「查詢歷史資料」，走勢圖才會畫出來。</div>
+  <div class="chartwrap" id="chartwrap" style="display:none"><canvas id="chart"></canvas></div>
+  <div class="scroll" id="boardHist"></div>
+  <p class="hint">市場可選全國平均（每日依交易量加權）或單一市場（台北一／台北二）；走勢圖有上價、中價、下價三條線，下方表格也是這三個價格。按「查詢歷史資料」後才會查詢與畫圖，和單日行情分開。
+    官方備援：<a id="fallbackHist" href="#" target="_blank" rel="noopener">開啟此歷史區間查詢</a></p>
+</section>
+
+<p class="hint">價格單位：元／公斤；交易量：公斤。週一多數市場休市，無資料屬正常。
+若查詢失敗，多半是瀏覽器 CORS 限制，可用各區塊的官方備援連結開啟同一筆查詢。</p>
+
+<script>
+const API = 'https://data.moa.gov.tw/api/v1/AgriProductsTransType/';
+const $ = id => document.getElementById(id);
+const today = new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Taipei'});
+
+function toRoc(iso){ // 2026-12-10 -> 115.12.10
+  const [y,m,d] = iso.split('-').map(Number);
+  return `${y-1911}.${String(m).padStart(2,'0')}.${String(d).padStart(2,'0')}`;
+}
+function addDays(iso, n){
+  const t = new Date(iso+'T00:00:00'); t.setDate(t.getDate()+n);
+  return t.toLocaleDateString('en-CA');
+}
+function apiUrl(crop, startIso, endIso, market){
+  let u = `${API}?Start_time=${toRoc(startIso)}&End_time=${toRoc(endIso)}&CropName=${encodeURIComponent(crop)}`;
+  if(market) u += `&MarketName=${encodeURIComponent(market)}`;
+  return u;
+}
+const cache = new Map(); // 本頁查過就不再重抓
+function lsGet(key, dayIso){
+  try{
+    const raw = localStorage.getItem('agri:'+key); if(!raw) return null;
+    const {t, rows} = JSON.parse(raw);
+    const isPast = dayIso < today; // 過去的交易日資料不會再變，永久有效；今天的只快取 10 分鐘
+    if(isPast || Date.now()-t < 10*60*1000) return rows;
+  }catch(e){}
+  return null;
+}
+function lsSet(key, rows){
+  try{ localStorage.setItem('agri:'+key, JSON.stringify({t:Date.now(), rows})); }catch(e){}
+}
+async function fetchOnce(crop, startIso, endIso, market){
+  const key = crop+'|'+startIso+'|'+endIso+'|'+(market||'');
+  if(cache.has(key)) return cache.get(key);
+  const saved = lsGet(key, endIso); if(saved){ cache.set(key, saved); return saved; }
+  const res = await fetch(apiUrl(crop, startIso, endIso, market));
+  if(!res.ok) throw new Error('HTTP '+res.status);
+  const json = await res.json();
+  const rows = json.Data || json.data || json || [];
+  cache.set(key, rows); lsSet(key, rows);
+  return rows;
+}
+async function fetchRange(crop, startIso, endIso, market){
+  // 區間超過 31 天就切成每 30 天一段、平行一起抓，比一整包等 API 慢慢回快很多
+  const totalDays = Math.round((new Date(endIso) - new Date(startIso)) / 86400000) + 1;
+  if(totalDays <= 31) return fetchOnce(crop, startIso, endIso, market);
+  const chunks = [];
+  let cur = startIso;
+  while(cur <= endIso){
+    const chunkEnd = addDays(cur, 29) < endIso ? addDays(cur, 29) : endIso;
+    chunks.push([cur, chunkEnd]);
+    cur = addDays(chunkEnd, 1);
+  }
+  const parts = await Promise.all(chunks.map(([a,b]) => fetchOnce(crop, a, b, market)));
+  return parts.flat();
+}
+function startTimer(el){
+  const t0 = Date.now();
+  el.textContent = '查詢中…（政府 API 回應較慢，請稍等）';
+  const id = setInterval(()=>{ el.textContent = `查詢中…已等待 ${Math.round((Date.now()-t0)/1000)} 秒`; }, 1000);
+  return ()=>clearInterval(id);
+}
+/* ---------- 單日交易行情：Start_time = End_time = 所選日，只顯示台北一/台北二兩區塊 ---------- */
+$('date').value = today; $('date').max = today;
+const MARKETS = ['台北一','台北二'];
+function varietyCards(rows){
+  // 以品項（作物名稱＝種類）分組：一個種類一張卡，卡內列台北一、台北二
+  const byCrop = {};
+  rows.forEach(r=>{ (byCrop[r.CropName] ||= []).push(r); });
+  const names = Object.keys(byCrop).sort((a,b)=>{
+    const qa = byCrop[a].reduce((t,r)=>t+(Number(r.Trans_Quantity)||0),0);
+    const qb = byCrop[b].reduce((t,r)=>t+(Number(r.Trans_Quantity)||0),0);
+    return qb-qa; // 交易量大的排前面
+  });
+  if(!names.length) return '<p class="none">這一天台北一、台北二都沒有交易資料</p>';
+  return '<div class="cards">'+names.map(n=>{
+    const mrows = MARKETS.map(m=>{
+      const r = byCrop[n].find(x=>x.MarketName===m);
+      if(!r) return `<div class="mrow"><span class="mname">${m}</span><br><span class="none">這一天沒有交易</span></div>`;
+      const price = (label, v) => `<div class="price"><div class="plabel">${label}</div><div class="pnum">${v}</div><div class="punit">元／公斤</div></div>`;
+      return `<div class="mrow"><span class="mname">${m}</span>`+
+        `<div class="prices">${price('上價', r.Upper_Price)}${price('中價', r.Middle_Price)}${price('下價', r.Lower_Price)}</div>`+
+        `<span class="detail">交易量 ${r.Trans_Quantity} 公斤</span></div>`;
+    }).join('');
+    return `<div class="card"><h3>${n}</h3>${mrows}</div>`;
+  }).join('')+'</div>';
+}
+async function queryDay(){
+  const crop = $('crop').value, day = $('date').value;
+  $('fallbackDay').href = apiUrl(crop, day, day);
+  const msg = $('msgDay'); msg.className='msg'; const stop = startTimer(msg); $('boardDay').innerHTML='';
+  try{
+    // 只查台北一、台北二：用 MarketName 參數讓伺服器先篩，回傳量小很多，兩支平行送
+    const per = await Promise.all(MARKETS.map(m => fetchOnce(crop, day, day, m)));
+    const taipei = per.flat();
+    if(!taipei.length){ msg.className='msg err'; msg.textContent=`${crop} 在 ${toRoc(day)} 於台北一、台北二沒有交易資料，可能為休市日。`; $('boardDay').innerHTML=''; return; }
+    msg.textContent = `${crop}｜交易日 ${taipei[0].TransDate}（民國年）｜共 ${new Set(taipei.map(r=>r.CropName)).size} 個種類`;
+    $('boardDay').innerHTML = varietyCards(taipei);
+  }catch(e){
+    msg.className='msg err';
+    msg.textContent='單日查詢失敗：'+e.message+'。請改用下方官方備援連結開啟同一筆查詢。';
+  }finally{ stop(); }
+}
+$('goDay').onclick = queryDay;
+
+/* ---------- 歷史資料：獨立的起訖日期，只畫走勢 + 每日彙總表 ---------- */
+$('end').value = today; $('end').max = today;
+$('start').value = addDays(today, -89); $('start').max = today;
+$('days').onchange = () => {
+  const n = Number($('days').value);
+  if(n){ $('end').value = today; $('start').value = addDays(today, -(n-1)); }
+};
+let chart;
+async function queryHist(){
+  const crop = $('crop').value, start = $('start').value, end = $('end').value;
+  const market = $('histMarket').value; // '' = 全國平均
+  $('fallbackHist').href = apiUrl(crop, start, end);
+  const msg = $('msgHist'); msg.className='msg'; const stop = startTimer(msg); $('boardHist').innerHTML='';
+  if(start > end){ stop(); msg.className='msg err'; msg.textContent='開始日期不能晚於結束日期。'; return; }
+  try{
+    let rows = await fetchRange(crop, start, end, market || undefined);
+    if(!rows.length){ msg.className='msg err'; msg.textContent= market? `${market} 在此區間沒有交易資料。` : '此區間沒有交易資料。'; if(chart)chart.destroy(); $('chartwrap').style.display='none'; $('boardHist').innerHTML=''; return; }
+    const byDate = {};
+    rows.forEach(r=>{ (byDate[r.TransDate] ||= []).push(r); });
+    const labels = Object.keys(byDate).sort();
+    const wavg = (rs, field) => { let sm=0,q=0; rs.forEach(r=>{ const v=Number(r[field]), w=Number(r.Trans_Quantity)||0; if(!isNaN(v)){ sm+=v*w; q+=w; } }); return q? +(sm/q).toFixed(2):null; };
+    const daily = labels.map(d=>{
+      const rs = byDate[d];
+      return {date:d, up:wavg(rs,'Upper_Price'), mid:wavg(rs,'Middle_Price'), low:wavg(rs,'Lower_Price'),
+              qty:rs.reduce((t,r)=>t+(Number(r.Trans_Quantity)||0),0), markets:new Set(rs.map(r=>r.MarketName)).size};
+    });
+    const scope = market || '全國平均';
+    msg.textContent = `${crop}｜${scope}｜${toRoc(start)} ～ ${toRoc(end)}｜共 ${labels.length} 個交易日`;
+    if(chart) chart.destroy();
+    $('chartwrap').style.display='block';
+    chart = new Chart($('chart'), {type:'line', options:{responsive:true, maintainAspectRatio:false, interaction:{mode:'index', intersect:false}, scales:{x:{ticks:{maxTicksLimit:6}}}},
+      data:{labels, datasets:[
+        {label:'上價', data:daily.map(x=>x.up), borderColor:'#c62828', backgroundColor:'#c62828', tension:.2, spanGaps:true, pointRadius:2},
+        {label:'中價', data:daily.map(x=>x.mid), borderColor:'#1565c0', backgroundColor:'#1565c0', tension:.2, spanGaps:true, pointRadius:2},
+        {label:'下價', data:daily.map(x=>x.low), borderColor:'#2e7d32', backgroundColor:'#2e7d32', tension:.2, spanGaps:true, pointRadius:2}
+      ]}});
+    $('boardHist').innerHTML = '<table><tr><th>交易日期</th><th>上價</th><th>中價</th><th>下價</th><th>總交易量</th><th>市場數</th></tr>'+
+      daily.slice().reverse().map(x=>`<tr><td>${x.date}</td><td>${x.up ?? '-'}</td><td>${x.mid ?? '-'}</td><td>${x.low ?? '-'}</td><td>${x.qty}</td><td>${x.markets}</td></tr>`).join('')+'</table>';
+  }catch(e){
+    msg.className='msg err';
+    msg.textContent='歷史查詢失敗：'+e.message+'。請改用下方官方備援連結開啟同一筆查詢。';
+  }finally{ stop(); }
+}
+$('goHist').onclick = queryHist;
+
+// 進頁面不自動查詢：單日與歷史都等使用者點按各自的查詢按鈕後才查
+</script>
+</body>
+</html>
