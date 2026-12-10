@@ -167,16 +167,55 @@ function addDays(iso, n){
   const t = new Date(iso+'T00:00:00'); t.setDate(t.getDate()+n);
   return t.toLocaleDateString('en-CA');
 }
-function apiUrl(crop, startIso, endIso){
-  return `${API}?Start_time=${toRoc(startIso)}&End_time=${toRoc(endIso)}&CropName=${encodeURIComponent(crop)}`;
+function apiUrl(crop, startIso, endIso, market){
+  let u = `${API}?Start_time=${toRoc(startIso)}&End_time=${toRoc(endIso)}&CropName=${encodeURIComponent(crop)}`;
+  if(market) u += `&MarketName=${encodeURIComponent(market)}`;
+  return u;
 }
-async function fetchRange(crop, startIso, endIso){
-  const res = await fetch(apiUrl(crop, startIso, endIso));
+const cache = new Map(); // 本頁查過就不再重抓
+function lsGet(key, dayIso){
+  try{
+    const raw = localStorage.getItem('agri:'+key); if(!raw) return null;
+    const {t, rows} = JSON.parse(raw);
+    const isPast = dayIso < today; // 過去的交易日資料不會再變，永久有效；今天的只快取 10 分鐘
+    if(isPast || Date.now()-t < 10*60*1000) return rows;
+  }catch(e){}
+  return null;
+}
+function lsSet(key, rows){
+  try{ localStorage.setItem('agri:'+key, JSON.stringify({t:Date.now(), rows})); }catch(e){}
+}
+async function fetchOnce(crop, startIso, endIso, market){
+  const key = crop+'|'+startIso+'|'+endIso+'|'+(market||'');
+  if(cache.has(key)) return cache.get(key);
+  const saved = lsGet(key, endIso); if(saved){ cache.set(key, saved); return saved; }
+  const res = await fetch(apiUrl(crop, startIso, endIso, market));
   if(!res.ok) throw new Error('HTTP '+res.status);
   const json = await res.json();
-  return json.Data || json.data || json || [];
+  const rows = json.Data || json.data || json || [];
+  cache.set(key, rows); lsSet(key, rows);
+  return rows;
 }
-
+async function fetchRange(crop, startIso, endIso, market){
+  // 區間超過 31 天就切成每 30 天一段、平行一起抓，比一整包等 API 慢慢回快很多
+  const totalDays = Math.round((new Date(endIso) - new Date(startIso)) / 86400000) + 1;
+  if(totalDays <= 31) return fetchOnce(crop, startIso, endIso, market);
+  const chunks = [];
+  let cur = startIso;
+  while(cur <= endIso){
+    const chunkEnd = addDays(cur, 29) < endIso ? addDays(cur, 29) : endIso;
+    chunks.push([cur, chunkEnd]);
+    cur = addDays(chunkEnd, 1);
+  }
+  const parts = await Promise.all(chunks.map(([a,b]) => fetchOnce(crop, a, b, market)));
+  return parts.flat();
+}
+function startTimer(el){
+  const t0 = Date.now();
+  el.textContent = '查詢中…（政府 API 回應較慢，請稍等）';
+  const id = setInterval(()=>{ el.textContent = `查詢中…已等待 ${Math.round((Date.now()-t0)/1000)} 秒`; }, 1000);
+  return ()=>clearInterval(id);
+}
 /* ---------- 單日交易行情：Start_time = End_time = 所選日，只顯示台北一/台北二兩區塊 ---------- */
 $('date').value = today; $('date').max = today;
 const MARKETS = ['台北一','台北二'];
@@ -205,17 +244,18 @@ function varietyCards(rows){
 async function queryDay(){
   const crop = $('crop').value, day = $('date').value;
   $('fallbackDay').href = apiUrl(crop, day, day);
-  const msg = $('msgDay'); msg.className='msg'; msg.textContent='查詢中…'; $('boardDay').innerHTML='';
+  const msg = $('msgDay'); msg.className='msg'; const stop = startTimer(msg); $('boardDay').innerHTML='';
   try{
-    const rows = await fetchRange(crop, day, day);
-    const taipei = rows.filter(r=>MARKETS.includes(r.MarketName));
+    // 只查台北一、台北二：用 MarketName 參數讓伺服器先篩，回傳量小很多，兩支平行送
+    const per = await Promise.all(MARKETS.map(m => fetchOnce(crop, day, day, m)));
+    const taipei = per.flat();
     if(!taipei.length){ msg.className='msg err'; msg.textContent=`${crop} 在 ${toRoc(day)} 於台北一、台北二沒有交易資料，可能為休市日。`; $('boardDay').innerHTML=''; return; }
     msg.textContent = `${crop}｜交易日 ${taipei[0].TransDate}（民國年）｜共 ${new Set(taipei.map(r=>r.CropName)).size} 個種類`;
     $('boardDay').innerHTML = varietyCards(taipei);
   }catch(e){
     msg.className='msg err';
     msg.textContent='單日查詢失敗：'+e.message+'。請改用下方官方備援連結開啟同一筆查詢。';
-  }
+  }finally{ stop(); }
 }
 $('goDay').onclick = queryDay;
 
@@ -231,11 +271,10 @@ async function queryHist(){
   const crop = $('crop').value, start = $('start').value, end = $('end').value;
   const market = $('histMarket').value; // '' = 全國平均
   $('fallbackHist').href = apiUrl(crop, start, end);
-  const msg = $('msgHist'); msg.className='msg'; msg.textContent='查詢中…'; $('boardHist').innerHTML='';
-  if(start > end){ msg.className='msg err'; msg.textContent='開始日期不能晚於結束日期。'; return; }
+  const msg = $('msgHist'); msg.className='msg'; const stop = startTimer(msg); $('boardHist').innerHTML='';
+  if(start > end){ stop(); msg.className='msg err'; msg.textContent='開始日期不能晚於結束日期。'; return; }
   try{
-    let rows = await fetchRange(crop, start, end);
-    if(market) rows = rows.filter(r=>r.MarketName===market);
+    let rows = await fetchRange(crop, start, end, market || undefined);
     if(!rows.length){ msg.className='msg err'; msg.textContent= market? `${market} 在此區間沒有交易資料。` : '此區間沒有交易資料。'; if(chart)chart.destroy(); $('chartwrap').style.display='none'; $('boardHist').innerHTML=''; return; }
     const byDate = {};
     rows.forEach(r=>{ (byDate[r.TransDate] ||= []).push(r); });
@@ -261,7 +300,7 @@ async function queryHist(){
   }catch(e){
     msg.className='msg err';
     msg.textContent='歷史查詢失敗：'+e.message+'。請改用下方官方備援連結開啟同一筆查詢。';
-  }
+  }finally{ stop(); }
 }
 $('goHist').onclick = queryHist;
 
