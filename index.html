@@ -30,8 +30,11 @@
   .mrow{padding:10px 0;border-bottom:1px dashed #bbb}
   .mrow:last-child{border-bottom:0}
   .mname{font-size:20px;font-weight:700}
-  .avg{font-size:34px;font-weight:800;color:#c62828;line-height:1.2}
-  .avg small{font-size:17px;color:#333;font-weight:600}
+  .prices{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:8px 0}
+  .price{text-align:center;background:#eef5ee;border-radius:10px;padding:8px 4px}
+  .price .plabel{font-size:18px;font-weight:700;color:#1b5e20}
+  .price .pnum{font-size:34px;font-weight:800;color:#111;line-height:1.25}
+  .price .punit{font-size:15px;color:#444}
   .detail{font-size:18px;color:#222}
   .none{color:#666;font-size:18px}
   /* 歷史表格 */
@@ -54,7 +57,7 @@
     button{width:100%;padding:16px;font-size:21px}
     select,input{padding:14px}
     .cards{grid-template-columns:1fr}
-    .avg{font-size:36px}
+    .price .pnum{font-size:36px}
     .chartwrap{height:240px}
     .scroll{max-height:320px}
   }
@@ -106,7 +109,7 @@
   </div>
   <div class="msg" id="msgDay"></div>
   <div id="boardDay"></div>
-  <p class="hint">只查這一天：像儀表板一樣，一個種類一張卡片，卡片裡分台北一、台北二，紅色大字是平均價。種類依交易量由大到小排。
+  <p class="hint">只查這一天：像儀表板一樣，一個種類一張卡片，卡片裡分台北一、台北二，上價／中價／下價用大字顯示（不顯示平均價）。種類依交易量由大到小排。
     官方備援：<a id="fallbackDay" href="#" target="_blank" rel="noopener">開啟此單日查詢</a></p>
 </section>
 
@@ -191,9 +194,10 @@ function varietyCards(rows){
     const mrows = MARKETS.map(m=>{
       const r = byCrop[n].find(x=>x.MarketName===m);
       if(!r) return `<div class="mrow"><span class="mname">${m}</span><br><span class="none">這一天沒有交易</span></div>`;
-      return `<div class="mrow"><span class="mname">${m}</span><br>`+
-        `<span class="avg">${r.Avg_Price}<small> 元／公斤（平均價）</small></span><br>`+
-        `<span class="detail">上價 ${r.Upper_Price}｜中價 ${r.Middle_Price}｜下價 ${r.Lower_Price}<br>交易量 ${r.Trans_Quantity} 公斤</span></div>`;
+      const price = (label, v) => `<div class="price"><div class="plabel">${label}</div><div class="pnum">${v}</div><div class="punit">元／公斤</div></div>`;
+      return `<div class="mrow"><span class="mname">${m}</span>`+
+        `<div class="prices">${price('上價', r.Upper_Price)}${price('中價', r.Middle_Price)}${price('下價', r.Lower_Price)}</div>`+
+        `<span class="detail">交易量 ${r.Trans_Quantity} 公斤</span></div>`;
     }).join('');
     return `<div class="card"><h3>${n}</h3>${mrows}</div>`;
   }).join('')+'</div>';
