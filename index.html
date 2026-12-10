@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>蔬果交易行情</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  body{font-family:"Microsoft JhengHei",system-ui,sans-serif;margin:24px;max-width:960px;margin-inline:auto;color:#222}
+  h1{font-size:22px}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:16px 0}
+  label{font-size:14px;display:block;margin-bottom:4px}
+  select,input,button{font-size:16px;padding:8px}
+  button{background:#2e7d32;color:#fff;border:0;border-radius:6px;cursor:pointer;padding:9px 20px}
+  table{border-collapse:collapse;width:100%;margin-top:16px}
+  th,td{border:1px solid #ccc;padding:6px 8px;text-align:right}
+  th{background:#eef5ee;text-align:center}
+  td:first-child,th:first-child{text-align:left}
+  #msg{margin:12px 0;color:#555}
+  #msg.err{color:#b71c1c}
+  canvas{margin-top:24px}
+  .hint{font-size:13px;color:#666;margin-top:24px;line-height:1.7}
+</style>
+</head>
+<body>
+<h1>蔬果交易行情</h1>
+<p>資料來源：農業部農業資料開放平臺 AgriProductsTransType API（瀏覽器直接查詢）</p>
+
+<div class="row">
+  <div>
+    <label for="crop">查詢蔬果</label>
+    <select id="crop">
+      <optgroup label="蔬菜類">
+        <option>甘藍</option><option>包心白菜</option><option>花椰菜</option><option>青花菜</option>
+        <option>結球萵苣</option><option>菠菜</option><option>空心菜</option><option>小白菜</option>
+        <option>青江菜</option><option>芥菜</option><option>芹菜</option><option>韭菜</option>
+        <option>番茄</option><option>茄子</option><option>胡瓜</option><option>大胡瓜</option>
+        <option>苦瓜</option><option>絲瓜</option><option>南瓜</option><option>冬瓜</option>
+        <option>甜椒</option><option>辣椒</option><option>玉米</option><option>蘿蔔</option>
+        <option>胡蘿蔔</option><option>馬鈴薯</option><option>洋蔥</option><option>青蔥</option>
+        <option>大蒜</option><option>薑</option><option>芋頭</option><option>地瓜</option>
+        <option>竹筍</option><option>蘆筍</option><option>四季豆</option><option>豌豆</option>
+        <option>香菇</option><option>杏鮑菇</option><option>金針菇</option><option>木耳</option>
+      </optgroup>
+      <optgroup label="水果類">
+        <option>鳳梨</option><option>香蕉</option><option>芒果</option><option>西瓜</option>
+        <option>木瓜</option><option>芭樂</option><option>番石榴</option><option>柳丁</option>
+        <option>椪柑</option><option>茂谷柑</option><option>檸檬</option><option>柚子</option>
+        <option>文旦</option><option>葡萄</option><option>荔枝</option><option>龍眼</option>
+        <option>釋迦</option><option>蓮霧</option><option>棗子</option><option>柿子</option>
+        <option>梨子</option><option>水蜜桃</option><option>李子</option><option>梅子</option>
+        <option>蘋果</option><option>奇異果</option><option>火龍果</option><option>百香果</option>
+        <option>草莓</option><option>哈密瓜</option><option>香瓜</option><option>酪梨</option>
+      </optgroup>
+    </select>
+  </div>
+  <div>
+    <label for="date">交易日期</label>
+    <input type="date" id="date">
+  </div>
+  <div>
+    <label for="days">歷史走勢天數</label>
+    <select id="days"><option value="30">30 天</option><option value="90" selected>90 天</option><option value="180">180 天</option></select>
+  </div>
+  <button id="go">查詢</button>
+</div>
+
+<div id="msg"></div>
+<div id="board"></div>
+<canvas id="chart" height="120"></canvas>
+
+<p class="hint">
+  若查詢失敗（瀏覽器 CORS 限制），可點這裡用同參數直接開官方 API：
+  <a id="fallback" href="#" target="_blank" rel="noopener">在農業資料開放平臺開啟此查詢</a><br>
+  價格單位：元／公斤；交易量：公斤。週一多數市場休市，無資料屬正常。
+</p>
+
+<script>
+const API = 'https://data.moa.gov.tw/api/v1/AgriProductsTransType/';
+const $ = id => document.getElementById(id);
+// 預設交易日 = 今天（台北時間）
+$('date').value = new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Taipei'});
+$('date').max = $('date').value;
+
+function toRoc(iso){ // 2026-12-10 -> 115.12.10
+  const [y,m,d] = iso.split('-').map(Number);
+  return `${y-1911}.${String(m).padStart(2,'0')}.${String(d).padStart(2,'0')}`;
+}
+function addDays(iso, n){
+  const t = new Date(iso+'T00:00:00'); t.setDate(t.getDate()+n);
+  return t.toLocaleDateString('en-CA');
+}
+async function fetchRange(crop, startIso, endIso){
+  const url = `${API}?Start_time=${toRoc(startIso)}&End_time=${toRoc(endIso)}&CropName=${encodeURIComponent(crop)}`;
+  $('fallback').href = url;
+  const res = await fetch(url);
+  if(!res.ok) throw new Error('HTTP '+res.status);
+  const json = await res.json();
+  return json.Data || json.data || json || [];
+}
+let chart;
+async function query(){
+  const crop = $('crop').value, day = $('date').value, days = Number($('days').value);
+  $('msg').className=''; $('msg').textContent='查詢中…'; $('board').innerHTML='';
+  try{
+    const rows = await fetchRange(crop, addDays(day, -days), day);
+    if(!rows.length){ $('msg').className='err'; $('msg').textContent='該期間沒有交易資料，可能為休市日。'; if(chart)chart.destroy(); return; }
+    // 最新交易日（<= 所選日）的各市場
+    const dates = [...new Set(rows.map(r=>r.TransDate))].sort();
+    const latest = dates[dates.length-1];
+    const dayRows = rows.filter(r=>r.TransDate===latest);
+    $('msg').textContent = `${crop}｜最新交易日 ${latest}（民國年）｜共 ${dayRows.length} 個市場`;
+    $('board').innerHTML = '<table><tr><th>市場</th><th>上價</th><th>中價</th><th>下價</th><th>平均價</th><th>交易量</th></tr>'+
+      dayRows.map(r=>`<tr><td>${r.MarketName}</td><td>${r.Upper_Price}</td><td>${r.Middle_Price}</td><td>${r.Lower_Price}</td><td>${r.Avg_Price}</td><td>${r.Trans_Quantity}</td></tr>`).join('')+'</table>';
+    // 歷史走勢：各日期全國平均（以交易量加權）
+    const byDate = {};
+    rows.forEach(r=>{ (byDate[r.TransDate] ||= []).push(r); });
+    const labels = Object.keys(byDate).sort();
+    const avg = labels.map(d=>{
+      const rs = byDate[d]; let s=0,q=0;
+      rs.forEach(r=>{ const v=Number(r.Avg_Price), w=Number(r.Trans_Quantity)||0; s+=v*w; q+=w; });
+      return q? +(s/q).toFixed(2) : null;
+    });
+    if(chart) chart.destroy();
+    chart = new Chart($('chart'), {type:'line', data:{labels, datasets:[{label:crop+' 全國加權平均價（元/公斤）', data:avg, borderColor:'#2e7d32', tension:.2, spanGaps:true}]}});
+  }catch(e){
+    $('msg').className='err';
+    $('msg').textContent='查詢失敗：'+e.message+'。可能是平臺未開放跨來源存取（CORS），請改用下方官方連結開啟同一筆查詢。';
+  }
+}
+$('go').onclick = query;
+query();
+</script>
+</body>
+</html>
