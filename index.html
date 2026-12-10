@@ -32,7 +32,7 @@
   .chartwrap{position:relative;width:100%;height:260px;margin-top:12px}
   .hint{font-size:13px;color:#666;margin-top:8px;line-height:1.7}
   .scroll{max-height:360px;overflow:auto;-webkit-overflow-scrolling:touch}
-  .markets{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}
+  .markets{display:grid;grid-template-columns:1fr;gap:14px;margin-top:12px}
   .market{border:1px solid #cfe0cf;border-radius:8px;padding:12px 14px;background:#fbfdfb}
   .market h3{margin:0 0 8px;font-size:17px;color:#2e7d32}
   .market table{min-width:0}
@@ -174,8 +174,9 @@ $('date').value = today; $('date').max = today;
 const MARKETS = ['台北一','台北二'];
 function marketBlock(name, rows){
   if(!rows.length) return `<div class="market"><h3>${name}</h3><p class="none">這一天沒有交易資料</p></div>`;
-  const trs = rows.map(r=>`<tr><td>上價</td><td>${r.Upper_Price}</td></tr><tr><td>中價</td><td>${r.Middle_Price}</td></tr><tr><td>下價</td><td>${r.Lower_Price}</td></tr><tr><td>平均價</td><td><b>${r.Avg_Price}</b></td></tr><tr><td>交易量</td><td>${r.Trans_Quantity}</td></tr>`).join('');
-  return `<div class="market"><h3>${name}</h3><table>${trs}</table></div>`;
+  // 同一市場同一天會有多筆：是不同的作物代號（品種／品項細分），一筆一列，不要每筆都展開一組上中下價
+  const trs = rows.map(r=>`<tr><td>${r.CropName}</td><td>${r.Upper_Price}</td><td>${r.Middle_Price}</td><td>${r.Lower_Price}</td><td><b>${r.Avg_Price}</b></td><td>${r.Trans_Quantity}</td></tr>`).join('');
+  return `<div class="market"><h3>${name}</h3><div class="tablewrap"><table><tr><th>品項</th><th>上價</th><th>中價</th><th>下價</th><th>平均價</th><th>交易量</th></tr>${trs}</table></div></div>`;
 }
 async function queryDay(){
   const crop = $('crop').value, day = $('date').value;
