@@ -7,51 +7,56 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   *{box-sizing:border-box}
-  body{font-family:"Microsoft JhengHei",system-ui,-apple-system,sans-serif;margin:0;padding:16px;max-width:960px;margin-inline:auto;color:#222;background:#fafafa}
-  h1{font-size:22px;margin:8px 0}
-  h2{font-size:18px;margin:0 0 8px}
-  section{background:#fff;border:1px solid #d8e2d8;border-radius:10px;padding:16px;margin:16px 0}
-  section.day{border-top:4px solid #2e7d32}
-  section.hist{border-top:4px solid #1565c0}
-  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:12px 0}
-  .row>div{flex:1 1 180px}
-  label{font-size:14px;display:block;margin-bottom:4px}
-  select,input,button{font-size:16px;padding:10px;width:100%;border-radius:6px;border:1px solid #bbb;background:#fff}
-  button{background:#2e7d32;color:#fff;border:0;cursor:pointer;padding:12px 20px;width:auto;min-height:48px;font-weight:600}
+  body{font-family:"Microsoft JhengHei",system-ui,-apple-system,sans-serif;margin:0;padding:20px;max-width:1024px;margin-inline:auto;color:#111;background:#f4f6f4;font-size:19px;line-height:1.6}
+  h1{font-size:30px;margin:8px 0}
+  h2{font-size:24px;margin:0 0 10px}
+  section{background:#fff;border:2px solid #c9d6c9;border-radius:14px;padding:20px;margin:20px 0}
+  section.day{border-top:6px solid #2e7d32}
+  section.hist{border-top:6px solid #1565c0}
+  .row{display:flex;gap:14px;flex-wrap:wrap;align-items:end;margin:14px 0}
+  .row>div{flex:1 1 200px}
+  label{font-size:18px;font-weight:600;display:block;margin-bottom:6px}
+  select,input,button{font-size:20px;padding:14px;width:100%;border-radius:10px;border:2px solid #888;background:#fff;color:#111}
+  button{background:#2e7d32;color:#fff;border:0;cursor:pointer;width:auto;min-height:60px;padding:14px 28px;font-weight:700}
   button.blue{background:#1565c0}
-  .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:12px}
-  table{border-collapse:collapse;width:100%;min-width:520px}
-  th,td{border:1px solid #ccc;padding:8px;text-align:right;white-space:nowrap;font-size:15px}
-  th{background:#eef5ee;text-align:center}
-  section.hist th{background:#e8f0fe}
-  td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:#fff}
-  th:first-child{background:#eef5ee}
-  section.hist th:first-child{background:#e8f0fe}
-  .msg{margin:10px 0;color:#555;min-height:1.2em;font-size:15px}
+  button:active,select:focus,input:focus,button:focus{outline:4px solid #ffb300;outline-offset:2px}
+  .msg{margin:12px 0;color:#333;min-height:1.4em;font-size:19px;font-weight:600}
   .msg.err{color:#b71c1c}
-  .chartwrap{position:relative;width:100%;height:260px;margin-top:12px}
-  .hint{font-size:13px;color:#666;margin-top:8px;line-height:1.7}
-  .scroll{max-height:360px;overflow:auto;-webkit-overflow-scrolling:touch}
-  .markets{display:grid;grid-template-columns:1fr;gap:14px;margin-top:12px}
-  .market{border:1px solid #cfe0cf;border-radius:8px;padding:12px 14px;background:#fbfdfb}
-  .market h3{margin:0 0 8px;font-size:17px;color:#2e7d32}
-  .market table{min-width:0}
-  .market th,.market td{white-space:normal}
-  .market .none{color:#888;font-size:14px}
+  .hint{font-size:16px;color:#444;margin-top:10px;line-height:1.7}
+  /* Dashboard 卡片：一個種類一張卡 */
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-top:14px}
+  .card{border:2px solid #b9d2b9;border-radius:14px;padding:16px 18px;background:#fbfdfb;box-shadow:0 2px 6px rgba(0,0,0,.08)}
+  .card h3{margin:0 0 10px;font-size:24px;color:#1b5e20;border-bottom:3px solid #c8e6c9;padding-bottom:8px}
+  .mrow{padding:10px 0;border-bottom:1px dashed #bbb}
+  .mrow:last-child{border-bottom:0}
+  .mname{font-size:20px;font-weight:700}
+  .avg{font-size:34px;font-weight:800;color:#c62828;line-height:1.2}
+  .avg small{font-size:17px;color:#333;font-weight:600}
+  .detail{font-size:18px;color:#222}
+  .none{color:#666;font-size:18px}
+  /* 歷史表格 */
+  .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:12px}
+  table{border-collapse:collapse;width:100%;min-width:480px}
+  th,td{border:1px solid #aaa;padding:10px;text-align:right;white-space:nowrap;font-size:18px}
+  th{background:#e8f0fe;text-align:center}
+  td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:#fff}
+  th:first-child{background:#e8f0fe}
+  .chartwrap{position:relative;width:100%;height:300px;margin-top:12px}
+  .scroll{max-height:380px;overflow:auto;-webkit-overflow-scrolling:touch}
   .scroll table{min-width:420px}
-  /* 手機版 */
   @media (max-width:640px){
-    body{padding:10px}
-    h1{font-size:20px}
-    section{padding:12px;border-radius:8px;margin:12px 0}
-    .row{flex-direction:column;align-items:stretch;gap:10px}
+    body{padding:12px;font-size:18px}
+    h1{font-size:26px}
+    h2{font-size:22px}
+    section{padding:14px;margin:14px 0}
+    .row{flex-direction:column;align-items:stretch;gap:12px}
     .row>div{flex:none;width:100%}
-    button{width:100%;padding:14px;font-size:17px}
-    select,input{padding:12px}
-    th,td{padding:6px;font-size:14px}
-    .chartwrap{height:220px}
-    .markets{grid-template-columns:1fr}
-    .scroll{max-height:300px}
+    button{width:100%;padding:16px;font-size:21px}
+    select,input{padding:14px}
+    .cards{grid-template-columns:1fr}
+    .avg{font-size:36px}
+    .chartwrap{height:240px}
+    .scroll{max-height:320px}
   }
 </style>
 </head>
@@ -101,7 +106,7 @@
   </div>
   <div class="msg" id="msgDay"></div>
   <div id="boardDay"></div>
-  <p class="hint">只查這一天：預設只顯示台北一、台北二兩個市場，分成兩個區塊，各自列出上價／中價／下價／平均價與交易量。
+  <p class="hint">只查這一天：像儀表板一樣，一個種類一張卡片，卡片裡分台北一、台北二，紅色大字是平均價。種類依交易量由大到小排。
     官方備援：<a id="fallbackDay" href="#" target="_blank" rel="noopener">開啟此單日查詢</a></p>
 </section>
 
@@ -172,11 +177,26 @@ async function fetchRange(crop, startIso, endIso){
 /* ---------- 單日交易行情：Start_time = End_time = 所選日，只顯示台北一/台北二兩區塊 ---------- */
 $('date').value = today; $('date').max = today;
 const MARKETS = ['台北一','台北二'];
-function marketBlock(name, rows){
-  if(!rows.length) return `<div class="market"><h3>${name}</h3><p class="none">這一天沒有交易資料</p></div>`;
-  // 同一市場同一天會有多筆：是不同的作物代號（品種／品項細分），一筆一列，不要每筆都展開一組上中下價
-  const trs = rows.map(r=>`<tr><td>${r.CropName}</td><td>${r.Upper_Price}</td><td>${r.Middle_Price}</td><td>${r.Lower_Price}</td><td><b>${r.Avg_Price}</b></td><td>${r.Trans_Quantity}</td></tr>`).join('');
-  return `<div class="market"><h3>${name}</h3><div class="tablewrap"><table><tr><th>品項</th><th>上價</th><th>中價</th><th>下價</th><th>平均價</th><th>交易量</th></tr>${trs}</table></div></div>`;
+function varietyCards(rows){
+  // 以品項（作物名稱＝種類）分組：一個種類一張卡，卡內列台北一、台北二
+  const byCrop = {};
+  rows.forEach(r=>{ (byCrop[r.CropName] ||= []).push(r); });
+  const names = Object.keys(byCrop).sort((a,b)=>{
+    const qa = byCrop[a].reduce((t,r)=>t+(Number(r.Trans_Quantity)||0),0);
+    const qb = byCrop[b].reduce((t,r)=>t+(Number(r.Trans_Quantity)||0),0);
+    return qb-qa; // 交易量大的排前面
+  });
+  if(!names.length) return '<p class="none">這一天台北一、台北二都沒有交易資料</p>';
+  return '<div class="cards">'+names.map(n=>{
+    const mrows = MARKETS.map(m=>{
+      const r = byCrop[n].find(x=>x.MarketName===m);
+      if(!r) return `<div class="mrow"><span class="mname">${m}</span><br><span class="none">這一天沒有交易</span></div>`;
+      return `<div class="mrow"><span class="mname">${m}</span><br>`+
+        `<span class="avg">${r.Avg_Price}<small> 元／公斤（平均價）</small></span><br>`+
+        `<span class="detail">上價 ${r.Upper_Price}｜中價 ${r.Middle_Price}｜下價 ${r.Lower_Price}<br>交易量 ${r.Trans_Quantity} 公斤</span></div>`;
+    }).join('');
+    return `<div class="card"><h3>${n}</h3>${mrows}</div>`;
+  }).join('')+'</div>';
 }
 async function queryDay(){
   const crop = $('crop').value, day = $('date').value;
@@ -184,9 +204,10 @@ async function queryDay(){
   const msg = $('msgDay'); msg.className='msg'; msg.textContent='查詢中…'; $('boardDay').innerHTML='';
   try{
     const rows = await fetchRange(crop, day, day);
-    if(!rows.length){ msg.className='msg err'; msg.textContent=`${crop} 在 ${toRoc(day)} 沒有交易資料，可能為休市日。`; $('boardDay').innerHTML='<div class="markets">'+MARKETS.map(m=>marketBlock(m,[])).join('')+'</div>'; return; }
-    msg.textContent = `${crop}｜交易日 ${rows[0].TransDate}（民國年）`;
-    $('boardDay').innerHTML = '<div class="markets">'+MARKETS.map(m=>marketBlock(m, rows.filter(r=>r.MarketName===m))).join('')+'</div>';
+    const taipei = rows.filter(r=>MARKETS.includes(r.MarketName));
+    if(!taipei.length){ msg.className='msg err'; msg.textContent=`${crop} 在 ${toRoc(day)} 於台北一、台北二沒有交易資料，可能為休市日。`; $('boardDay').innerHTML=''; return; }
+    msg.textContent = `${crop}｜交易日 ${taipei[0].TransDate}（民國年）｜共 ${new Set(taipei.map(r=>r.CropName)).size} 個種類`;
+    $('boardDay').innerHTML = varietyCards(taipei);
   }catch(e){
     msg.className='msg err';
     msg.textContent='單日查詢失敗：'+e.message+'。請改用下方官方備援連結開啟同一筆查詢。';
