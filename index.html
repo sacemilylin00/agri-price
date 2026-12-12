@@ -105,9 +105,9 @@
       <label for="date">交易日期（預設今天）</label>
       <input type="date" id="date">
     </div>
-    <button id="goDay">查詢單日行情</button>
+    <button id="goDay">重新查詢</button>
   </div>
-  <div class="msg" id="msgDay">請先選好蔬果與交易日期，再按「查詢單日行情」。</div>
+  <div class="msg" id="msgDay">選好蔬果或交易日期就會自動查詢，不用再按按鈕。</div>
   <div id="boardDay"></div>
   <p class="hint">只查這一天：像儀表板一樣，一個種類一張卡片，卡片裡分台北一、台北二，上價／中價／下價用大字顯示（不顯示平均價）。種類依交易量由大到小排。
     官方備援：<a id="fallbackDay" href="#" target="_blank" rel="noopener">開啟此單日查詢</a></p>
@@ -304,7 +304,10 @@ async function queryHist(){
 }
 $('goHist').onclick = queryHist;
 
-// 進頁面不自動查詢：單日與歷史都等使用者點按各自的查詢按鈕後才查
+// 選蔬果或選單日交易日期後直接查單日，不用再點按鈕；歷史仍按「查詢歷史資料」才查
+$('crop').addEventListener('change', queryDay);
+$('date').addEventListener('change', () => { if($('date').value) queryDay(); });
+queryDay();
 </script>
 </body>
 </html>
