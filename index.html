@@ -22,6 +22,7 @@
   button:active,select:focus,input:focus,button:focus{outline:4px solid #ffb300;outline-offset:2px}
   .msg{margin:12px 0;color:#333;min-height:1.4em;font-size:19px;font-weight:600}
   .msg.err{color:#b71c1c}
+  .msg.warn{color:#e65100}
   .hint{font-size:16px;color:#444;margin-top:10px;line-height:1.7}
   /* Dashboard 卡片：一個種類一張卡 */
   .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-top:14px}
@@ -159,13 +160,25 @@ const API = 'https://data.moa.gov.tw/api/v1/AgriProductsTransType/';
 const $ = id => document.getElementById(id);
 const today = new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Taipei'});
 
+function escapeHtml(s){
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
 function toRoc(iso){ // 2026-12-10 -> 115.12.10
   const [y,m,d] = iso.split('-').map(Number);
   return `${y-1911}.${String(m).padStart(2,'0')}.${String(d).padStart(2,'0')}`;
 }
 function addDays(iso, n){
-  const t = new Date(iso+'T00:00:00'); t.setDate(t.getDate()+n);
-  return t.toLocaleDateString('en-CA');
+  // 以 UTC 計算天數，避免時區與日光節約時間偏移
+  const [y,m,d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + n));
+  return dt.toISOString().slice(0, 10);
+}
+function diffDaysInclusive(startIso, endIso){
+  const [sy,sm,sd] = startIso.split('-').map(Number);
+  const [ey,em,ed] = endIso.split('-').map(Number);
+  const a = Date.UTC(sy, sm - 1, sd);
+  const b = Date.UTC(ey, em - 1, ed);
+  return Math.round((b - a) / 86400000) + 1;
 }
 function apiUrl(crop, startIso, endIso, market){
   // 新版 REST API 參數：Start_time / End_time（民國年）、CropName、MarketName
@@ -174,7 +187,6 @@ function apiUrl(crop, startIso, endIso, market){
   return u;
 }
 function normalize(r){
-  // 回傳欄位統一成程式內部用的欄位名（中文/英文都可對應）
   return {
     TransDate: r.TransDate ?? r['交易日期'] ?? '',
     CropName: r.CropName ?? r['作物名稱'] ?? '',
@@ -189,7 +201,7 @@ function normalize(r){
 const cache = new Map(); // 本頁查過就不再重抓
 function lsGet(key, dayIso){
   try{
-    const raw = localStorage.getItem('agri-farm:'+key); if(!raw) return null;
+    const raw = localStorage.getItem('agri-farm:v1:'+key); if(!raw) return null;
     const {t, rows} = JSON.parse(raw);
     const isPast = dayIso < today; // 過去的交易日資料不會再變，永久有效；今天的只快取 10 分鐘
     if(isPast || Date.now()-t < 10*60*1000) return rows;
@@ -197,79 +209,154 @@ function lsGet(key, dayIso){
   return null;
 }
 function lsSet(key, rows){
-  try{ localStorage.setItem('agri-farm:'+key, JSON.stringify({t:Date.now(), rows})); }catch(e){}
+  try{ localStorage.setItem('agri-farm:v1:'+key, JSON.stringify({t:Date.now(), rows})); }catch(e){}
 }
-async function fetchOnce(crop, startIso, endIso, market){
+
+async function fetchWithTimeout(url, ms = 12000, signal){
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, ms);
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  try{
+    return await fetch(url, { signal: ctrl.signal });
+  }catch(e){
+    if(timedOut && !signal?.aborted){
+      throw new Error(`連線逾時（超過 ${Math.round(ms/1000)} 秒）`);
+    }
+    throw e;
+  }finally{
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+async function mapLimit(items, limit, worker){
+  const results = new Array(items.length);
+  let idx = 0;
+  async function run(){
+    while(idx < items.length){
+      const i = idx++;
+      results[i] = await worker(items[i], i);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+  return results;
+}
+
+async function fetchOnce(crop, startIso, endIso, market, signal){
   const key = crop+'|'+startIso+'|'+endIso+'|'+(market||'');
   if(cache.has(key)) return cache.get(key);
-  const saved = lsGet(key, endIso); if(saved){ cache.set(key, saved); return saved; }
-  const res = await fetch(apiUrl(crop, startIso, endIso, market));
+  const saved = lsGet(key, endIso);
+  if(saved){ cache.set(key, saved); return saved; }
+  const res = await fetchWithTimeout(apiUrl(crop, startIso, endIso, market), 12000, signal);
   if(!res.ok) throw new Error('HTTP '+res.status);
   const json = await res.json();
   const rows = (json.Data || json.data || json || []).map(normalize);
-  cache.set(key, rows); lsSet(key, rows);
+  cache.set(key, rows);
+  lsSet(key, rows);
   return rows;
 }
-async function fetchRange(crop, startIso, endIso, market){
-  // 區間超過 31 天就切成每 30 天一段、平行一起抓，比一整包等 API 慢慢回快很多
-  const totalDays = Math.round((new Date(endIso) - new Date(startIso)) / 86400000) + 1;
-  if(totalDays <= 31) return fetchOnce(crop, startIso, endIso, market);
+
+async function fetchRange(crop, startIso, endIso, market, signal){
+  const totalDays = diffDaysInclusive(startIso, endIso);
+  if(totalDays <= 31){
+    const rows = await fetchOnce(crop, startIso, endIso, market, signal);
+    return { rows, failedChunks: [] };
+  }
   const chunks = [];
   let cur = startIso;
   while(cur <= endIso){
-    const chunkEnd = addDays(cur, 29) < endIso ? addDays(cur, 29) : endIso;
+    const cand = addDays(cur, 29);
+    const chunkEnd = cand < endIso ? cand : endIso;
     chunks.push([cur, chunkEnd]);
     cur = addDays(chunkEnd, 1);
   }
-  const parts = await Promise.all(chunks.map(([a,b]) => fetchOnce(crop, a, b, market)));
-  return parts.flat();
+  // 每段各自 settled：一段失敗不影響其他段，併發上限 3
+  const settled = await mapLimit(chunks, 3, async ([a, b]) => {
+    try{
+      return { status: 'fulfilled', value: await fetchOnce(crop, a, b, market, signal) };
+    }catch(e){
+      return { status: 'rejected', reason: e };
+    }
+  });
+  const rows = [];
+  const failedChunks = [];
+  settled.forEach((outcome, i) => {
+    if(outcome.status === 'fulfilled'){
+      rows.push(...outcome.value);
+    }else if(!signal?.aborted){
+      failedChunks.push({ range: chunks[i], reason: outcome.reason?.message || '未知錯誤' });
+    }
+  });
+  return { rows, failedChunks };
 }
+
 function startTimer(el){
   const t0 = Date.now();
   el.textContent = '查詢中…（政府 API 回應較慢，請稍等）';
   const id = setInterval(()=>{ el.textContent = `查詢中…已等待 ${Math.round((Date.now()-t0)/1000)} 秒`; }, 1000);
   return ()=>clearInterval(id);
 }
+
 /* ---------- 單日交易行情：StartDate = EndDate = 所選日，只顯示台北一/台北二兩區塊 ---------- */
 $('date').value = today; $('date').max = today;
 const MARKETS = ['台北一','台北二'];
 function varietyCards(rows){
-  // 以品項（作物名稱＝種類）分組：一個種類一張卡，卡內列台北一、台北二
   const byCrop = {};
   rows.forEach(r=>{ (byCrop[r.CropName] ||= []).push(r); });
   const names = Object.keys(byCrop).sort((a,b)=>{
     const qa = byCrop[a].reduce((t,r)=>t+(Number(r.Trans_Quantity)||0),0);
     const qb = byCrop[b].reduce((t,r)=>t+(Number(r.Trans_Quantity)||0),0);
-    return qb-qa; // 交易量大的排前面
+    return qb-qa;
   });
   if(!names.length) return '<p class="none">這一天台北一、台北二都沒有交易資料</p>';
   return '<div class="cards">'+names.map(n=>{
     const mrows = MARKETS.map(m=>{
       const r = byCrop[n].find(x=>x.MarketName===m);
-      if(!r) return `<div class="mrow"><span class="mname">${m}</span><br><span class="none">這一天沒有交易</span></div>`;
-      const price = (label, v) => `<div class="price"><div class="plabel">${label}</div><div class="pnum">${v}</div><div class="punit">元／公斤</div></div>`;
-      return `<div class="mrow"><span class="mname">${m}</span>`+
+      if(!r) return `<div class="mrow"><span class="mname">${escapeHtml(m)}</span><br><span class="none">這一天沒有交易</span></div>`;
+      const price = (label, v) => `<div class="price"><div class="plabel">${label}</div><div class="pnum">${escapeHtml(v)}</div><div class="punit">元／公斤</div></div>`;
+      return `<div class="mrow"><span class="mname">${escapeHtml(m)}</span>`+
         `<div class="prices">${price('上價', r.Upper_Price)}${price('中價', r.Middle_Price)}${price('下價', r.Lower_Price)}</div>`+
-        `<span class="detail">交易量 ${r.Trans_Quantity} 公斤</span></div>`;
+        `<span class="detail">交易量 ${escapeHtml(r.Trans_Quantity)} 公斤</span></div>`;
     }).join('');
-    return `<div class="card"><h3>${n}</h3>${mrows}</div>`;
+    return `<div class="card"><h3>${escapeHtml(n)}</h3>${mrows}</div>`;
   }).join('')+'</div>';
 }
+
+let daySeq = 0;
+let dayController = null;
+
 async function queryDay(){
   const crop = $('crop').value, day = $('date').value;
   $('fallbackDay').href = apiUrl(crop, day, day);
+  if(!day) return;
+
+  if(dayController) dayController.abort();
+  const ctrl = new AbortController();
+  dayController = ctrl;
+  const seq = ++daySeq;
+
   const msg = $('msgDay'); msg.className='msg'; const stop = startTimer(msg); $('boardDay').innerHTML='';
   try{
-    // 只查台北一、台北二：用 MarketName 參數讓伺服器先篩，回傳量小很多，兩支平行送
-    const per = await Promise.all(MARKETS.map(m => fetchOnce(crop, day, day, m)));
+    const per = await Promise.all(MARKETS.map(m => fetchOnce(crop, day, day, m, ctrl.signal)));
+    if(seq !== daySeq) return; // 已有較新的查詢，捨棄過期結果
     const taipei = per.flat();
-    if(!taipei.length){ msg.className='msg err'; msg.textContent=`${crop} 在 ${toRoc(day)} 於台北一、台北二沒有交易資料，可能為休市日。`; $('boardDay').innerHTML=''; return; }
+    if(!taipei.length){
+      msg.className='msg err';
+      msg.textContent=`${crop} 在 ${toRoc(day)} 於台北一、台北二沒有交易資料，可能為休市日。`;
+      $('boardDay').innerHTML='';
+      return;
+    }
     msg.textContent = `${crop}｜交易日 ${taipei[0].TransDate}（民國年）｜共 ${new Set(taipei.map(r=>r.CropName)).size} 個種類`;
     $('boardDay').innerHTML = varietyCards(taipei);
   }catch(e){
+    if(e.name === 'AbortError' || seq !== daySeq) return;
     msg.className='msg err';
     msg.textContent='單日查詢失敗：'+e.message+'。請改用下方官方備援連結開啟同一筆查詢。';
-  }finally{ stop(); }
+  }finally{
+    if(seq === daySeq) stop();
+  }
 }
 $('goDay').onclick = queryDay;
 
@@ -280,41 +367,95 @@ $('days').onchange = () => {
   const n = Number($('days').value);
   if(n){ $('end').value = today; $('start').value = addDays(today, -(n-1)); }
 };
+
 let chart;
+let histSeq = 0;
+let histController = null;
+
 async function queryHist(){
   const crop = $('crop').value, start = $('start').value, end = $('end').value;
   const market = $('histMarket').value; // '' = 全國平均
-  $('fallbackHist').href = apiUrl(crop, start, end);
+  $('fallbackHist').href = apiUrl(crop, start, end, market || undefined);
+
+  if(histController) histController.abort();
+  const ctrl = new AbortController();
+  histController = ctrl;
+  const seq = ++histSeq;
+
   const msg = $('msgHist'); msg.className='msg'; const stop = startTimer(msg); $('boardHist').innerHTML='';
-  if(start > end){ stop(); msg.className='msg err'; msg.textContent='開始日期不能晚於結束日期。'; return; }
+  if(start > end){
+    stop();
+    msg.className='msg err';
+    msg.textContent='開始日期不能晚於結束日期。';
+    return;
+  }
   try{
-    let rows = await fetchRange(crop, start, end, market || undefined);
-    if(!rows.length){ msg.className='msg err'; msg.textContent= market? `${market} 在此區間沒有交易資料。` : '此區間沒有交易資料。'; if(chart)chart.destroy(); $('chartwrap').style.display='none'; $('boardHist').innerHTML=''; return; }
+    const { rows, failedChunks } = await fetchRange(crop, start, end, market || undefined, ctrl.signal);
+    if(seq !== histSeq) return;
+
+    if(!rows.length){
+      if(chart) chart.destroy();
+      $('chartwrap').style.display='none';
+      $('boardHist').innerHTML='';
+      msg.className='msg err';
+      if(failedChunks.length){
+        msg.textContent='歷史查詢失敗（分段皆未取得資料）：'+failedChunks.map(f=>`${toRoc(f.range[0])}~${toRoc(f.range[1])}`).join('、');
+      }else{
+        msg.textContent = market ? `${market} 在此區間沒有交易資料。` : '此區間沒有交易資料。';
+      }
+      return;
+    }
+
     const byDate = {};
     rows.forEach(r=>{ (byDate[r.TransDate] ||= []).push(r); });
     const labels = Object.keys(byDate).sort();
-    const wavg = (rs, field) => { let sm=0,q=0; rs.forEach(r=>{ const v=Number(r[field]), w=Number(r.Trans_Quantity)||0; if(!isNaN(v)){ sm+=v*w; q+=w; } }); return q? +(sm/q).toFixed(2):null; };
+    const wavg = (rs, field) => {
+      let sm=0,q=0;
+      rs.forEach(r=>{ const v=Number(r[field]), w=Number(r.Trans_Quantity)||0; if(!isNaN(v)){ sm+=v*w; q+=w; } });
+      return q? +(sm/q).toFixed(2):null;
+    };
     const daily = labels.map(d=>{
       const rs = byDate[d];
-      return {date:d, up:wavg(rs,'Upper_Price'), mid:wavg(rs,'Middle_Price'), low:wavg(rs,'Lower_Price'),
-              qty:rs.reduce((t,r)=>t+(Number(r.Trans_Quantity)||0),0), markets:new Set(rs.map(r=>r.MarketName)).size};
+      return {
+        date:d,
+        up:wavg(rs,'Upper_Price'),
+        mid:wavg(rs,'Middle_Price'),
+        low:wavg(rs,'Lower_Price'),
+        qty:rs.reduce((t,r)=>t+(Number(r.Trans_Quantity)||0),0),
+        markets:new Set(rs.map(r=>r.MarketName)).size
+      };
     });
     const scope = market || '全國平均';
-    msg.textContent = `${crop}｜${scope}｜${toRoc(start)} ～ ${toRoc(end)}｜共 ${labels.length} 個交易日`;
+    if(failedChunks.length){
+      msg.className='msg warn';
+      const ranges = failedChunks.map(f=>`${toRoc(f.range[0])}~${toRoc(f.range[1])}`).join('、');
+      msg.textContent = `${crop}｜${scope}｜共 ${labels.length} 個交易日（部分區間失敗已略過：${ranges}）`;
+    }else{
+      msg.textContent = `${crop}｜${scope}｜${toRoc(start)} ～ ${toRoc(end)}｜共 ${labels.length} 個交易日`;
+    }
     if(chart) chart.destroy();
     $('chartwrap').style.display='block';
-    chart = new Chart($('chart'), {type:'line', options:{responsive:true, maintainAspectRatio:false, interaction:{mode:'index', intersect:false}, scales:{x:{ticks:{maxTicksLimit:6}}}},
-      data:{labels, datasets:[
-        {label:'上價', data:daily.map(x=>x.up), borderColor:'#c62828', backgroundColor:'#c62828', tension:.2, spanGaps:true, pointRadius:2},
-        {label:'中價', data:daily.map(x=>x.mid), borderColor:'#1565c0', backgroundColor:'#1565c0', tension:.2, spanGaps:true, pointRadius:2},
-        {label:'下價', data:daily.map(x=>x.low), borderColor:'#2e7d32', backgroundColor:'#2e7d32', tension:.2, spanGaps:true, pointRadius:2}
-      ]}});
-    $('boardHist').innerHTML = '<table><tr><th>交易日期</th><th>上價</th><th>中價</th><th>下價</th><th>總交易量</th><th>市場數</th></tr>'+
-      daily.slice().reverse().map(x=>`<tr><td>${x.date}</td><td>${x.up ?? '-'}</td><td>${x.mid ?? '-'}</td><td>${x.low ?? '-'}</td><td>${x.qty}</td><td>${x.markets}</td></tr>`).join('')+'</table>';
+    chart = new Chart($('chart'), {
+      type:'line',
+      options:{responsive:true, maintainAspectRatio:false, interaction:{mode:'index', intersect:false}, scales:{x:{ticks:{maxTicksLimit:6}}}},
+      data:{
+        labels,
+        datasets:[
+          {label:'上價', data:daily.map(x=>x.up), borderColor:'#c62828', backgroundColor:'#c62828', tension:.2, spanGaps:true, pointRadius:2},
+          {label:'中價', data:daily.map(x=>x.mid), borderColor:'#1565c0', backgroundColor:'#1565c0', tension:.2, spanGaps:true, pointRadius:2},
+          {label:'下價', data:daily.map(x=>x.low), borderColor:'#2e7d32', backgroundColor:'#2e7d32', tension:.2, spanGaps:true, pointRadius:2}
+        ]
+      }
+    });
+    $('boardHist').innerHTML = '<table><thead><tr><th>交易日期</th><th>上價</th><th>中價</th><th>下價</th><th>總交易量</th><th>市場數</th></tr></thead><tbody>'+
+      daily.slice().reverse().map(x=>`<tr><td>${escapeHtml(x.date)}</td><td>${x.up ?? '-'}</td><td>${x.mid ?? '-'}</td><td>${x.low ?? '-'}</td><td>${escapeHtml(x.qty)}</td><td>${escapeHtml(x.markets)}</td></tr>`).join('')+'</tbody></table>';
   }catch(e){
+    if(e.name === 'AbortError' || seq !== histSeq) return;
     msg.className='msg err';
     msg.textContent='歷史查詢失敗：'+e.message+'。請改用下方官方備援連結開啟同一筆查詢。';
-  }finally{ stop(); }
+  }finally{
+    if(seq === histSeq) stop();
+  }
 }
 $('goHist').onclick = queryHist;
 
@@ -324,4 +465,3 @@ $('date').addEventListener('change', () => { if($('date').value) queryDay(); });
 queryDay();
 </script>
 </body>
-</html>
