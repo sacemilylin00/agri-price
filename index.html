@@ -65,7 +65,7 @@
 </head>
 <body>
 <h1>蔬果交易行情</h1>
-<p>資料來源：農業部農業資料開放平臺 FarmTransData API（瀏覽器直接查詢）</p>
+<p>資料來源：農業部農業資料開放平臺 AgriProductsTransType API（瀏覽器直接查詢）</p>
 
 <div class="row">
   <div>
@@ -155,7 +155,7 @@
 若查詢失敗，多半是瀏覽器 CORS 限制，可用各區塊的官方備援連結開啟同一筆查詢。</p>
 
 <script>
-const API = 'https://data.moa.gov.tw/Service/OpenData/FromM/FarmTransData.aspx';
+const API = 'https://data.moa.gov.tw/api/v1/AgriProductsTransType/';
 const $ = id => document.getElementById(id);
 const today = new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Taipei'});
 
@@ -168,13 +168,13 @@ function addDays(iso, n){
   return t.toLocaleDateString('en-CA');
 }
 function apiUrl(crop, startIso, endIso, market){
-  // FarmTransData 參數：StartDate / EndDate（民國年）、Crop（作物名稱）、Market（市場名稱）
-  let u = `${API}?StartDate=${toRoc(startIso)}&EndDate=${toRoc(endIso)}&Crop=${encodeURIComponent(crop)}&$top=9999&$skip=0`;
-  if(market) u += `&Market=${encodeURIComponent(market)}`;
+  // 新版 REST API 參數：Start_time / End_time（民國年）、CropName、MarketName
+  let u = `${API}?Start_time=${toRoc(startIso)}&End_time=${toRoc(endIso)}&CropName=${encodeURIComponent(crop)}`;
+  if(market) u += `&MarketName=${encodeURIComponent(market)}`;
   return u;
 }
 function normalize(r){
-  // FarmTransData 回傳欄位可能是中文或英文，統一成程式內部用的欄位名
+  // 回傳欄位統一成程式內部用的欄位名（中文/英文都可對應）
   return {
     TransDate: r.TransDate ?? r['交易日期'] ?? '',
     CropName: r.CropName ?? r['作物名稱'] ?? '',
